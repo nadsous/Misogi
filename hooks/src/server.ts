@@ -15,6 +15,8 @@ import { parseJsonl } from "./adapters/common.js";
 import { STOP_ADAPTERS } from "./adapters/index.js";
 import { forgetProject, hiddenProjects, hideProject, isTracked, mockEnabled, unhideProject, listProjects, loadProjectConfig, loadSettings, misogiHome, samePath, saveProjectConfig, saveSettings } from "./config.js";
 import { listGuides } from "./guides.js";
+import { ShareNode } from "./share.js";
+import { addServerDefinition, addSkill, adoptServer, applyAll, library, libraryDir, deleteServer, libraryView, replaceCopyWithLink, repairSkillLinks, saveServer, setServerAgent, setSkillLink, shareSkill, testServer, type McpServer } from "./library.js";
 import { checkLoop } from "./loops.js";
 import { codexModels, loadRouteStats } from "./router.js";
 import { codexRelayOn, KIMI_RELAY_URL, kimiRelayValue, setCodexRelay, setKimiRelay } from "./relay.js";
@@ -142,6 +144,24 @@ export function startServer(opts: ServeOptions = {}): Promise<{ port: number; cl
     const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const c of clients) c.write(msg);
   };
+
+  // Partage entre proches (réseau local) : écoute seulement si l'utilisateur l'a activé.
+  const share = new ShareNode({
+    home: join(misogiHome(), "share"),
+    libraryDir,
+    trashDir: () => join(misogiHome(), "trash", "skills"),
+    mcpList: () => library().servers,
+    mcpAdd: addServerDefinition,
+    onInstalled: (name) => {
+      try {
+        setSkillLink(name, "claude", true);
+      } catch {
+        // une copie existe déjà chez Claude : la fenêtre la signale
+      }
+    },
+    onChange: () => broadcast("share", share.summary()),
+  });
+  void share.start();
 
   mkdirSync(misogiHome(), { recursive: true });
   const watcher = watch(misogiHome(), { ignoreInitial: true, depth: 0 });
@@ -285,6 +305,7 @@ export function startServer(opts: ServeOptions = {}): Promise<{ port: number; cl
         res.write(`event: backlog\ndata: ${JSON.stringify(readBacklog(logs))}\n\n`);
         res.write(`event: sessions\ndata: ${JSON.stringify(sessions)}\n\n`);
         res.write(`event: busy\ndata: ${JSON.stringify(listBusy())}\n\n`);
+        res.write(`event: share\ndata: ${JSON.stringify(share.summary())}\n\n`);
         clients.add(res);
         // Événement nommé (pas un commentaire) : la fenêtre s'en sert pour repérer une connexion morte après une veille.
         const ping = setInterval(() => res.write("event: ping\ndata: {}\n\n"), 15_000);
@@ -495,6 +516,110 @@ export function startServer(opts: ServeOptions = {}): Promise<{ port: number; cl
           return send(res, 200, { ok: false, error: (err as Error).message });
         }
       }
+      case "GET /api/share":
+        return send(res, 200, share.view());
+      case "POST /api/share/settings": {
+        const { enabled, name } = await body<{ enabled?: boolean; name?: string }>(req);
+        if (name !== undefined) share.setName(name);
+        if (enabled !== undefined) await share.setEnabled(enabled);
+        return send(res, 200, share.view());
+      }
+      case "POST /api/share/item": {
+        const { kind, name, on, all } = await body<{ kind: "skills" | "mcp"; name?: string; on?: boolean; all?: string[] }>(req);
+        if (kind !== "skills" && kind !== "mcp") return send(res, 400, { error: "kind" });
+        if (all) share.setAllShared(kind, all);
+        else share.setShared(kind, name ?? "", !!on);
+        return send(res, 200, share.view());
+      }
+      case "POST /api/share/connect": {
+        const { addr } = await body<{ addr: string }>(req);
+        await share.connect(addr);
+        return send(res, 200, share.view());
+      }
+      case "POST /api/share/pair": {
+        const { id } = await body<{ id: string }>(req);
+        await share.pair(id);
+        return send(res, 200, share.view());
+      }
+      case "POST /api/share/answer": {
+        const { id, accept } = await body<{ id: string; accept: boolean }>(req);
+        share.answer(id, accept);
+        return send(res, 200, share.view());
+      }
+      case "POST /api/share/cancel": {
+        const { id } = await body<{ id: string }>(req);
+        share.cancelOutgoing(id);
+        return send(res, 200, share.view());
+      }
+      case "POST /api/share/forget": {
+        const { id } = await body<{ id: string }>(req);
+        share.forget(id);
+        return send(res, 200, share.view());
+      }
+      case "GET /api/share/catalog":
+        return send(res, 200, await share.peerCatalog(q("peer")));
+      case "GET /api/share/preview":
+        return send(res, 200, await share.preview(q("peer"), q("name")));
+      case "POST /api/share/install": {
+        const { peer, name, hash } = await body<{ peer: string; name: string; hash?: string }>(req);
+        return send(res, 200, await share.install(peer, name, hash));
+      }
+      case "POST /api/share/install-mcp": {
+        const { peer, name } = await body<{ peer: string; name: string }>(req);
+        await share.installMcp(peer, name);
+        return send(res, 200, { ok: true });
+      }
+      case "GET /api/library":
+        return send(res, 200, libraryView());
+      case "POST /api/library/skill": {
+        const { name, agent, on } = await body<{ name: string; agent: Agent; on: boolean }>(req);
+        setSkillLink(name, agent, on);
+        return send(res, 200, libraryView());
+      }
+      case "POST /api/library/skill/share": {
+        const { name, from } = await body<{ name: string; from: Agent }>(req);
+        shareSkill(name, from);
+        return send(res, 200, libraryView());
+      }
+      case "POST /api/library/skill/replace": {
+        const { name, agent } = await body<{ name: string; agent: Agent }>(req);
+        const kept = replaceCopyWithLink(name, agent);
+        return send(res, 200, { ...libraryView(), kept });
+      }
+      case "POST /api/library/skill/add": {
+        const { path } = await body<{ path: string }>(req);
+        addSkill(expandHome(path.trim()));
+        return send(res, 200, libraryView());
+      }
+      case "POST /api/library/skill/repair":
+        repairSkillLinks();
+        return send(res, 200, libraryView());
+      case "POST /api/library/mcp": {
+        const { server, previous, secrets } = await body<{ server: McpServer; previous?: string; secrets?: Record<string, string> }>(req);
+        const reports = await saveServer(server, previous, secrets);
+        return send(res, 200, { ...libraryView(), reports });
+      }
+      case "POST /api/library/mcp/agent": {
+        const { name, agent, on } = await body<{ name: string; agent: Agent; on: boolean }>(req);
+        const report = setServerAgent(name, agent, on);
+        return send(res, 200, { ...libraryView(), reports: [report] });
+      }
+      case "POST /api/library/mcp/delete": {
+        const { name } = await body<{ name: string }>(req);
+        await deleteServer(name);
+        return send(res, 200, libraryView());
+      }
+      case "POST /api/library/mcp/adopt": {
+        const { agent, name } = await body<{ agent: Agent; name: string }>(req);
+        adoptServer(agent, name);
+        return send(res, 200, libraryView());
+      }
+      case "POST /api/library/mcp/sync":
+        return send(res, 200, { ...libraryView(), reports: applyAll() });
+      case "POST /api/library/mcp/test": {
+        const { name } = await body<{ name: string }>(req);
+        return send(res, 200, await testServer(name));
+      }
       default:
         return send(res, 404, { error: "route inconnue" });
     }
@@ -512,6 +637,7 @@ export function startServer(opts: ServeOptions = {}): Promise<{ port: number; cl
           clearInterval(beat);
           clearInterval(purgeTimer);
           void watcher.close();
+          share.stop();
           for (const c of clients) c.end();
           server.close();
         },

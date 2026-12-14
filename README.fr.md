@@ -110,6 +110,14 @@ Pour Codex, tout suit ses formats documentés de hooks et de fournisseurs ; Clau
 | **Tes projets, tes clés** | Icônes trouvées toutes seules (ou un blobatar), agents branchés, clé Jev dans le trousseau du système, reprise quand tu connectes un nouveau projet. |
 | **13 gouttes** | Des thèmes nommés d'après les gouttes qui tombent dans le courant : eau, rosée, lait, café, latte, feu, aube, matcha, washi, sakura, sel… Ton thème et tes préférences survivent aux mises à jour. |
 
+### Ta bibliothèque, partagée
+
+| | |
+| --- | --- |
+| **Skills pour toutes tes IA** | Un seul dossier, `~/.agents/skills`. Codex et Kimi le lisent d'eux-mêmes ; pour Claude, Misogi pose un lien (jonction sous Windows, sans droits admin). Un skill propre à une IA rejoint la bibliothèque en un clic, et un vrai dossier n'est jamais supprimé (corbeille dans `~/.misogi/trash`). |
+| **Une liste de serveurs MCP** | Importée une fois depuis Claude, Kimi et Codex, puis écrite dans le format de chacun (`~/.claude.json`, `~/.kimi/mcp.json`, `~/.codex/config.toml`). Bouton **Tester** (vraie poignée de main MCP), variables secrètes dans le trousseau (`misogi mcp-run`), serveurs ajoutés à la main jamais touchés. |
+| **Partage entre proches** | Échange tes skills et tes serveurs MCP avec des proches qui ont Misogi sur le même réseau : découverte automatique (ou par adresse IP), association par un code à 6 chiffres comparé sur les deux écrans, requêtes signées et réponses chiffrées, aperçu et alerte avant d'installer un skill qui contient des scripts, mises à jour proposées. Les valeurs des variables MCP ne quittent jamais ta machine. |
+
 ### Fiable et discret
 
 | | |
@@ -156,6 +164,7 @@ Misogi n'envoie **rien** sur toi, ton code ou ton usage, à personne : pas d'ana
 - si tu actives le routeur, les requêtes de tes agents, relayées telles quelles à leur fournisseur (Anthropic, Kimi, OpenAI) avec ta propre connexion (`hooks/src/router.ts`) ; Misogi n'en garde que le modèle utilisé et le nombre de tokens ;
 - au démarrage de l'appli, la lecture de `latest.json` sur GitHub pour savoir s'il y a une mise à jour, sans aucun identifiant ;
 - en option, les sessions à distance écrivent à *ta* fenêtre avec *ton* jeton.
+- si tu actives le partage entre proches, les skills et serveurs MCP que tu as cochés, envoyés chiffrés aux seuls proches associés, sur ton réseau local.
 
 C'est tout, et tu peux le vérifier dans le code.
 

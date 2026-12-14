@@ -117,6 +117,14 @@ Codex support is written against its documented hook and provider formats; Claud
 | **Your projects, your keys** | Icons found automatically (or a blobatar), agents plugged in, Jev key in the OS keychain, reused when you connect a new project. |
 | **13 drops** | Themes named after drops that fall into the stream: water, dew, milk, coffee, latte, fire, dawn, matcha, washi, sakura, salt… Your theme and preferences survive updates. |
 
+### Your library, shared
+
+| | |
+| --- | --- |
+| **Skills for all your AIs** | One folder, `~/.agents/skills`. Codex and Kimi read it on their own; for Claude, Misogi adds a link (a junction on Windows, no admin rights). A skill specific to one AI joins the library in one click, and a real folder is never deleted (trash in `~/.misogi/trash`). |
+| **One MCP server list** | Imported once from Claude, Kimi and Codex, then written in each one's format (`~/.claude.json`, `~/.kimi/mcp.json`, `~/.codex/config.toml`). A **Test** button (a real MCP handshake), secret variables in the keychain (`misogi mcp-run`), servers added by hand never touched. |
+| **Sharing with friends** | Swap skills and MCP servers with friends running Misogi on the same network: automatic discovery (or by IP address), pairing with a 6-digit code compared on both screens, signed requests and encrypted replies, preview and warning before installing a skill that contains scripts, updates offered. MCP variable values never leave your machine. |
+
 ### Reliable and private
 
 | | |
@@ -163,6 +171,7 @@ Misogi sends **nothing** about you, your code or your usage to anyone: no analyt
 - if you turn the router on, your agents' requests, passed through unchanged to their provider (Anthropic, Kimi, OpenAI) with your own login (`hooks/src/router.ts`); Misogi only keeps the model used and the token counts;
 - when the app starts, a read of `latest.json` on GitHub to see if an update exists, with no identifier;
 - optionally, remote sessions post to *your own* window with *your own* token.
+- if you turn on sharing with friends, the skills and MCP servers you ticked, sent encrypted only to paired friends, on your local network.
 
 That's it, and you can check it in the code.
 

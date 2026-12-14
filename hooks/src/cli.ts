@@ -12,6 +12,7 @@ import { deleteApiKey, getApiKey, setApiKey } from "./keys.js";
 import { appendEvent, purgeOlderThan } from "./log.js";
 import { detectAgents, projectRoot } from "./platform.js";
 import { askFiles, find, formatResults, searchEvent } from "./search.js";
+import { applyAll, findServer, repairSkillLinks, serverEnv, spawnServer } from "./library.js";
 import { startRouter } from "./router.js";
 import { remoteToken } from "./runtime.js";
 import { DEFAULT_PORT, startServer } from "./server.js";
@@ -29,6 +30,8 @@ const HELP = `misogi — voir ce que Jev pense de chaque décision de ton agent
   misogi remote                             comment brancher une session SSH ou un conteneur de dev sur cette fenêtre
   misogi find "<description>" [dossier] [-n 5] [--min 0.5]   trouve du code en le décrivant (Jev juge, rien n'entre dans le contexte)
   misogi ask "<question oui/non>" [dossier] [--min 0.5]       pose la question à chaque fichier, rend ceux qui répondent oui
+  misogi library                           réécrit tes serveurs MCP dans chaque IA et répare les liens de skills
+  misogi mcp-run <serveur>                 lance un serveur MCP de la bibliothèque avec ses secrets (utilisé par les IA)
   misogi purge [--days 30]                  supprime les décisions plus anciennes (par défaut : durée de conservation réglée)
 
   --project <dossier>   projet visé (défaut : dossier courant)
@@ -151,6 +154,27 @@ Sans fenêtre joignable, le hook distant garde son propre journal et fonctionne 
         console.error(`misogi ${cmd} : ${(err as Error).message}`);
         return 1;
       }
+    }
+    case "mcp-run": {
+      // Lancé par une IA à la place d'un serveur MCP dont des variables sont dans le trousseau.
+      const s = findServer(positional[0] ?? "");
+      if (!s || s.transport !== "stdio") throw new Error(`serveur MCP inconnu dans la bibliothèque : ${positional[0] ?? ""}`);
+      const child = spawnServer(s, await serverEnv(s), "inherit");
+      for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => child.kill(sig));
+      return new Promise<number>((done) => {
+        child.on("error", (err) => {
+          console.error(`misogi mcp-run : ${err.message}`);
+          done(1);
+        });
+        child.on("exit", (code) => done(code ?? 1));
+      });
+    }
+    case "library": {
+      const reports = applyAll();
+      for (const r of reports) console.log(`${r.changed ? "✓" : "·"} ${r.agent} : ${r.file}${r.skipped.length ? `  (ignorés : ${r.skipped.join(", ")})` : ""}`);
+      const { fixed, removed } = repairSkillLinks();
+      if (fixed || removed) console.log(`skills : ${fixed} lien(s) refait(s), ${removed} retiré(s)`);
+      return 0;
     }
     case "purge": {
       const days = Number(flag(args, "--days")) || loadSettings().retention_days;

@@ -204,6 +204,100 @@ export interface Guide {
   detail?: string;
 }
 
+export type SkillLink = "linked" | "native" | "own" | "copy" | "broken" | "off";
+export interface SkillView {
+  name: string;
+  description: string;
+  home: "library" | Agent;
+  path: string;
+  agents: Record<Agent, SkillLink>;
+}
+export type Transport = "stdio" | "http" | "sse";
+export interface McpServer {
+  name: string;
+  transport: Transport;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+  secrets?: string[];
+  agents: Record<Agent, boolean>;
+  note?: string;
+}
+export type McpState = "ok" | "differs" | "missing" | "extra" | "off";
+export interface McpView extends McpServer {
+  state: Record<Agent, McpState>;
+}
+export interface ApplyReport {
+  agent: Agent;
+  file: string;
+  changed: boolean;
+  skipped: string[];
+}
+export interface LibraryView {
+  dir: string;
+  skills: SkillView[];
+  mcp: McpView[];
+  outside: { agent: Agent; name: string; server: McpServer }[];
+  file: string;
+  configs: Record<Agent, string>;
+  reports?: ApplyReport[];
+  kept?: string;
+}
+export interface McpTest {
+  ok: boolean;
+  ms: number;
+  server?: string;
+  tools?: number;
+  error?: string;
+}
+
+export type ItemStatus = "new" | "installed" | "update" | "conflict";
+export interface SharePeer {
+  id: string;
+  name: string;
+  addr: string;
+  port: number;
+  pairedAt: string;
+  online: boolean;
+  fingerprint: string;
+  updates: number;
+  news: number;
+}
+export interface ShareView {
+  enabled: boolean;
+  listening: boolean;
+  error?: string;
+  me: { id: string; name: string; fingerprint: string; port: number; addresses: string[] };
+  shared: { skills: string[]; mcp: string[] };
+  peers: SharePeer[];
+  nearby: { id: string; name: string; addr: string; port: number; fingerprint: string }[];
+  incoming: { id: string; name: string; addr: string; code: string; fingerprint: string }[];
+  outgoing: { id: string; name: string; addr: string; code: string; status: "pending" | "accepted" | "refused" | "error"; error?: string }[];
+  origins: Record<string, { peer: string; peerName: string; hash: string; installedAt: string }>;
+}
+export interface ShareSummary {
+  incoming: number;
+  incomingName?: string;
+  updates: number;
+  news: number;
+}
+export interface PeerCatalog {
+  peer: string;
+  name: string;
+  skills: { name: string; description: string; hash: string; files: number; bytes: number; scripts: boolean; status: ItemStatus }[];
+  mcp: { name: string; transport: Transport; command?: string; args?: string[]; url?: string; envKeys: string[]; headerKeys: string[]; status: ItemStatus }[];
+}
+export interface SkillPreview {
+  name: string;
+  hash: string;
+  skillMd: string;
+  files: { path: string; bytes: number; script: boolean }[];
+  scripts: boolean;
+  bytes: number;
+}
+
 export const AGENTS: Agent[] = ["claude", "codex", "kimi"];
 export const AGENT_LABEL: Record<Agent, string> = { claude: "Claude", codex: "GPT", kimi: "Kimi" };
 
@@ -252,6 +346,31 @@ export const api = {
   installPreview: (agent: Agent, path: string) =>
     call<{ file: string; command: string; source: string }>("GET", `/api/install/preview?agent=${agent}&path=${encodeURIComponent(path)}`),
   statePreview: (path: string) => call<{ level: StateLevel; agent?: Agent; state: unknown }>("GET", `/api/preview?path=${encodeURIComponent(path)}`),
+  share: () => call<ShareView>("GET", "/api/share"),
+  shareSettings: (patch: { enabled?: boolean; name?: string }) => call<ShareView>("POST", "/api/share/settings", patch),
+  shareItem: (kind: "skills" | "mcp", name: string, on: boolean) => call<ShareView>("POST", "/api/share/item", { kind, name, on }),
+  shareAll: (kind: "skills" | "mcp", all: string[]) => call<ShareView>("POST", "/api/share/item", { kind, all }),
+  shareConnect: (addr: string) => call<ShareView>("POST", "/api/share/connect", { addr }),
+  sharePair: (id: string) => call<ShareView>("POST", "/api/share/pair", { id }),
+  shareAnswer: (id: string, accept: boolean) => call<ShareView>("POST", "/api/share/answer", { id, accept }),
+  shareCancel: (id: string) => call<ShareView>("POST", "/api/share/cancel", { id }),
+  shareForget: (id: string) => call<ShareView>("POST", "/api/share/forget", { id }),
+  peerCatalog: (peer: string) => call<PeerCatalog>("GET", `/api/share/catalog?peer=${encodeURIComponent(peer)}`),
+  peerPreview: (peer: string, name: string) => call<SkillPreview>("GET", `/api/share/preview?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(name)}`),
+  peerInstall: (peer: string, name: string, hash?: string) => call<{ name: string; replaced: string | null }>("POST", "/api/share/install", { peer, name, hash }),
+  peerInstallMcp: (peer: string, name: string) => call<{ ok: true }>("POST", "/api/share/install-mcp", { peer, name }),
+  library: () => call<LibraryView>("GET", "/api/library"),
+  linkSkill: (name: string, agent: Agent, on: boolean) => call<LibraryView>("POST", "/api/library/skill", { name, agent, on }),
+  shareSkill: (name: string, from: Agent) => call<LibraryView>("POST", "/api/library/skill/share", { name, from }),
+  replaceSkillCopy: (name: string, agent: Agent) => call<LibraryView>("POST", "/api/library/skill/replace", { name, agent }),
+  addSkill: (path: string) => call<LibraryView>("POST", "/api/library/skill/add", { path }),
+  repairSkills: () => call<LibraryView>("POST", "/api/library/skill/repair", {}),
+  saveMcp: (server: McpServer, previous?: string, secrets?: Record<string, string>) => call<LibraryView>("POST", "/api/library/mcp", { server, previous, secrets }),
+  setMcpAgent: (name: string, agent: Agent, on: boolean) => call<LibraryView>("POST", "/api/library/mcp/agent", { name, agent, on }),
+  deleteMcp: (name: string) => call<LibraryView>("POST", "/api/library/mcp/delete", { name }),
+  adoptMcp: (agent: Agent, name: string) => call<LibraryView>("POST", "/api/library/mcp/adopt", { agent, name }),
+  syncMcp: () => call<LibraryView>("POST", "/api/library/mcp/sync", {}),
+  testMcp: (name: string) => call<McpTest>("POST", "/api/library/mcp/test", { name }),
   favicon: (path: string) => `/api/favicon?path=${encodeURIComponent(path)}`,
 };
 
@@ -262,6 +381,7 @@ export function useStream(onDecision: (e: MisogiEvent) => void) {
   const [busy, setBusy] = useState<Busy[]>([]);
   const [sessions, setSessions] = useState<SessionStatus[]>([]);
   const [online, setOnline] = useState(true);
+  const [share, setShare] = useState<ShareSummary>({ incoming: 0, updates: 0, news: 0 });
   const cb = useRef(onDecision);
   cb.current = onDecision;
 
@@ -291,6 +411,7 @@ export function useStream(onDecision: (e: MisogiEvent) => void) {
       s.addEventListener("sessions", (m) => setSessions(JSON.parse((m as MessageEvent).data)));
       s.addEventListener("pending", (m) => setPending(JSON.parse((m as MessageEvent).data)));
       s.addEventListener("busy", (m) => setBusy(JSON.parse((m as MessageEvent).data)));
+      s.addEventListener("share", (m) => setShare(JSON.parse((m as MessageEvent).data)));
       s.addEventListener("decision", (m) => {
         const e = JSON.parse((m as MessageEvent).data) as MisogiEvent;
         setEvents((prev) => [...prev.slice(-999), e]);
@@ -323,7 +444,7 @@ export function useStream(onDecision: (e: MisogiEvent) => void) {
     };
   }, []);
 
-  return { events, sessions, online, pending, busy };
+  return { events, sessions, online, pending, busy, share };
 }
 
 /** Chemins comparables : le journal écrit ~/..., les sessions des chemins absolus Windows ou POSIX. */

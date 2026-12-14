@@ -4,6 +4,7 @@ import { Detail } from "./components/Detail";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { eventKey, Feed } from "./components/Feed";
 import { Guides } from "./components/Guides";
+import { Library } from "./components/Library";
 import { PendingBanner } from "./components/PendingBanner";
 import { UnconnectedBanner } from "./components/Connect";
 import { Quotas } from "./components/Quotas";
@@ -23,7 +24,7 @@ import { DICTS, defaultLang, LangContext, type Lang } from "./i18n";
 import { inTauri, notify, setCollapsed } from "./platform";
 import { THEMES, THEME_BY_NAME, themeVars, type ThemeName } from "./themes";
 
-type View = { kind: "feed" } | { kind: "detail"; event: MisogiEvent } | { kind: "settings" } | { kind: "projects" } | { kind: "guides"; path: string; name: string };
+type View = { kind: "feed" } | { kind: "detail"; event: MisogiEvent } | { kind: "settings" } | { kind: "projects" } | { kind: "guides"; path: string; name: string } | { kind: "library" };
 
 /** Délai de calme avant de repasser en bande, quand le repli automatique est actif. */
 const CALM_MS = 2 * 60_000;
@@ -50,6 +51,7 @@ export function App() {
     const v = PARAMS.get("view");
     const project = PARAMS.get("project");
     if (v === "guides" && project) return { kind: "guides", path: project, name: project.split(/[\\/]/).pop() ?? project };
+    if (v === "library") return { kind: "library" };
     return v === "projects" ? { kind: "projects" } : v === "settings" ? { kind: "settings" } : { kind: "feed" };
   });
   const [selected, setSelected] = useState<string | null>(() => (PARAMS.get("view") ? null : PARAMS.get("project")));
@@ -85,7 +87,7 @@ export function App() {
     },
     [lang],
   );
-  const { events, sessions, online, pending, busy } = useStream(onDecision);
+  const { events, sessions, online, pending, busy, share } = useStream(onDecision);
   useSessionAlerts(sessions, pending, lang);
 
   const refresh = useCallback(() => {
@@ -232,6 +234,7 @@ export function App() {
     ...AGENTS.map((a) => ({ id: `agent-${a}`, label: d.filterAgent + AGENT_LABEL[a], run: () => setAgentFilter(a) })),
     ...ordered.map((p) => ({ id: `p-${p.path}`, label: d.goToProject + p.name, run: () => (setSelected(p.path), setView({ kind: "feed" })) })),
     { id: "projects", label: d.projects, run: () => setView({ kind: "projects" }) },
+    { id: "library", label: d.library, run: () => setView({ kind: "library" }) },
     ...THEMES.map((th) => ({ id: `theme-${th.name}`, label: `${d.drops} : ${th.label[lang]}`, hint: th.ref[lang].split(":")[0], run: () => setTheme(th.name) })),
     { id: "lang", label: lang === "fr" ? "Language: English" : "Langue : français", run: () => setLang(lang === "fr" ? "en" : "fr") },
     { id: "collapse", label: d.collapse, run: () => collapse(true) },
@@ -253,6 +256,8 @@ export function App() {
           <ErrorBoundary key={view.kind} onReset={() => setView({ kind: "feed" })} label={{ title: d["crash.title"], back: d["crash.back"] }}>
           {view.kind === "detail" ? (
             <Detail event={view.event} onClose={() => setView({ kind: "feed" })} />
+          ) : view.kind === "library" ? (
+            <Library onClose={() => setView({ kind: "feed" })} />
           ) : view.kind === "guides" ? (
             <Guides path={view.path} name={view.name} onClose={() => setView({ kind: "projects" })} />
           ) : view.kind === "projects" ? (
@@ -296,6 +301,9 @@ export function App() {
                   <button onClick={() => setView({ kind: "projects" })} aria-label={d.projects} title={d.projects} className="hover:opacity-80">
                     <JevIcon size={20} dim={!!selectedProject && selectedProject.key === "none"} />
                   </button>
+                  <button onClick={() => setView({ kind: "library" })} className="text-muted hover:text-fg" aria-label={d.library} title={d.library}>
+                    <LibraryIcon />
+                  </button>
                   <button onClick={() => setView({ kind: "settings" })} className="text-muted hover:text-fg" aria-label={d.settings} title={d.settings}>
                     ⚙
                   </button>
@@ -306,6 +314,12 @@ export function App() {
               </header>
               {!online && <p className="border-b border-line bg-bad/10 px-3 py-1.5 text-2xs text-bad">{d.offline}</p>}
               <PendingBanner pending={pending} />
+              {(share.incoming > 0 || share.updates + share.news > 0) && (
+                <button onClick={() => setView({ kind: "library" })} className="flex w-full items-center gap-2 border-b border-line bg-accent/10 px-3 py-1.5 text-left text-2xs text-accent hover:bg-accent/15">
+                  <span className="flex-1">{share.incoming > 0 ? d["share.banner"].replace("{name}", share.incomingName ?? "?") : d["share.bannerUpdates"].replace("{n}", String(share.updates + share.news))}</span>
+                  <span>{d["share.open"]} →</span>
+                </button>
+              )}
               <UnconnectedBanner sessions={sessions} projects={projects} onChanged={refresh} />
               <Quotas />
               <Sessions sessions={visibleSessions} />
@@ -322,5 +336,16 @@ export function App() {
         {announce}
       </p>
     </LangContext.Provider>
+  );
+}
+
+/** Trois livres : la bibliothèque de skills et de serveurs MCP. */
+function LibraryIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+      <rect x="2" y="3" width="3" height="10.5" rx="0.6" />
+      <rect x="6" y="2" width="3" height="11.5" rx="0.6" />
+      <path d="M10.4 4.2l2.6-.7 2 9.6-2.6.7z" />
+    </svg>
   );
 }

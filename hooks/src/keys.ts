@@ -79,3 +79,28 @@ export async function deleteApiKey(projectDir: string): Promise<void> {
     // rien à supprimer
   }
 }
+
+/** Secrets des serveurs MCP de la bibliothèque (compte « mcp:<serveur>:<variable> »). */
+export async function getMcpSecret(server: string, name: string): Promise<string | undefined> {
+  const Entry = await keyring();
+  if (!Entry) return undefined;
+  try {
+    return new Entry(KEYRING_SERVICE, `mcp:${server}:${name}`).getPassword() ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function setMcpSecret(server: string, name: string, value: string | null): Promise<void> {
+  const Entry = await keyring();
+  if (!Entry) throw new Error("trousseau indisponible sur cette machine (module @napi-rs/keyring absent)");
+  const entry = new Entry(KEYRING_SERVICE, `mcp:${server}:${name}`);
+  if (value) entry.setPassword(value);
+  else {
+    try {
+      entry.deletePassword();
+    } catch {
+      // rien à supprimer
+    }
+  }
+}
